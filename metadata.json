@@ -1,0 +1,6 @@
+{
+  "name": "Vision Dashboard",
+  "description": "Веб-сервис видеоаналитики с потоковым распознаванием объектов, синхронизацией рамок на canvas и телеметрией в реальном времени.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

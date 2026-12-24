@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Vision Dashboard</title>
+    <link rel="stylesheet" href="./css/tokens.css" />
+    <link rel="stylesheet" href="./css/layout.css" />
+    <link rel="stylesheet" href="./css/components.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="#top">Vision Dashboard</a>
+        <div class="topbar-actions">
+          <input id="file-input" type="file" accept=".jpg,.jpeg,.png,.mp4,.webm,image/jpeg,image/png,video/mp4,video/webm" hidden />
+          <button id="upload-trigger" class="btn btn-primary" type="button">Загрузить медиа</button>
+        </div>
+      </div>
+    </header>
+
+    <main id="top" class="bento-grid">
+      <section class="card card-flush span-media">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Просмотр и разметка объектов</h2>
+            <p id="media-meta" class="card-subtitle">JPEG, PNG, MP4 (H.264), WebM · до 50 МБ</p>
+          </div>
+          <div class="inline-actions">
+            <button id="toggle-overlay" class="btn btn-ghost" type="button" hidden>Рамки вкл.</button>
+            <button id="reset-btn" class="btn btn-ghost" type="button" hidden>Новый файл</button>
+          </div>
+        </div>
+
+        <div id="drop-zone" class="media-stage">
+          <div id="empty-state" class="empty-state">
+            <h3 class="empty-title">Загрузите изображение или видео</h3>
+            <p class="empty-text">Перетащите файл сюда или выберите с диска. Обработка выполняется потоково через gRPC и SSE.</p>
+            <button id="empty-upload-btn" class="btn btn-primary" type="button">Выбрать файл</button>
+          </div>
+          <img id="image-player" class="media-element" alt="Загруженное изображение" hidden />
+          <video id="video-player" class="media-element" controls playsinline hidden></video>
+          <canvas id="overlay-canvas" class="overlay-canvas"></canvas>
+          <div id="error-overlay" class="error-overlay" hidden>
+            <h3 class="empty-title">Ошибка обработки</h3>
+            <p id="error-message" class="empty-text"></p>
+            <button id="retry-btn" class="btn btn-primary" type="button">Выбрать другой файл</button>
+          </div>
+        </div>
+
+        <div id="media-footer" class="media-footer" hidden>
+          <span id="frame-indicator" class="mono">Кадр 0 · 00:00.0</span>
+          <span id="visible-count" class="mono">В кадре: 0</span>
+        </div>
+      </section>
+
+      <aside class="side-stack">
+        <section class="card">
+          <div class="card-header-compact">
+            <div>
+              <h2 class="card-title">Классы объектов</h2>
+              <p class="card-subtitle">Всего: <span id="total-objects" class="mono">0</span> · COCO-метки</p>
+            </div>
+            <button id="clear-filter" class="btn btn-ghost" type="button" hidden>Сбросить</button>
+          </div>
+          <div class="divider"></div>
+          <ul id="class-counters" class="counter-list"></ul>
+          <p id="counters-empty" class="muted-note">После анализа здесь появятся счётчики распознанных классов.</p>
+        </section>
+
+        <section class="card">
+          <div class="card-header-compact">
+            <div>
+              <h2 class="card-title">Статус системы</h2>
+              <p id="system-status-text" class="status-label">Проверка...</p>
+            </div>
+            <button id="refresh-health" class="btn btn-ghost" type="button">Обновить</button>
+          </div>
+          <div class="divider"></div>
+          <dl class="status-grid">
+            <div>
+              <dt>ML-модель</dt>
+              <dd id="status-model" class="mono">—</dd>
+            </div>
+            <div>
+              <dt>Лимит файла</dt>
+              <dd id="status-limit" class="mono">—</dd>
+            </div>
+            <div>
+              <dt>Gateway</dt>
+              <dd id="status-gateway" class="mono">—</dd>
+            </div>
+            <div>
+              <dt>ML gRPC</dt>
+              <dd id="status-ml" class="mono">—</dd>
+            </div>
+          </dl>
+          <div class="divider"></div>
+          <div class="slider-row">
+            <label for="confidence-input">Порог confidence</label>
+            <span id="confidence-value" class="mono">35%</span>
+          </div>
+          <input id="confidence-input" class="confidence-slider" type="range" min="10" max="95" step="5" value="35" />
+        </section>
+      </aside>
+
+      <section class="card span-progress">
+        <div class="card-header-compact">
+          <div class="title-with-live">
+            <span id="live-indicator" class="live-indicator" hidden>
+              <span class="live-dot"></span>
+              Live
+            </span>
+            <h2 class="card-title">Прогресс обработки</h2>
+            <span id="job-status-label" class="muted-inline">Ожидание файла</span>
+          </div>
+          <button id="cancel-btn" class="btn btn-ghost" type="button" hidden>Остановить</button>
+        </div>
+
+        <div class="progress-meta mono">
+          <span id="frames-meta">Кадры: 0 / 0</span>
+          <span id="progress-percent">0%</span>
+        </div>
+        <div class="progress-track">
+          <div id="progress-fill" class="progress-fill"></div>
+        </div>
+        <div class="divider"></div>
+        <div class="stats-row">
+          <div>
+            <span class="stat-label">Обнаружено</span>
+            <strong id="stat-total" class="stat-value mono">0</strong>
+          </div>
+          <div>
+            <span class="stat-label">Длительность</span>
+            <strong id="stat-duration" class="stat-value mono">—</strong>
+          </div>
+          <div>
+            <span class="stat-label">Источник</span>
+            <strong id="stat-source" class="stat-value">—</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="card span-log">
+        <div class="card-header-compact">
+          <div>
+            <h2 class="card-title">Живой лог событий</h2>
+            <p id="log-summary" class="card-subtitle">Показано: 0</p>
+          </div>
+          <input id="log-search" class="search-input" type="search" placeholder="Фильтр по классу..." />
+        </div>
+        <div class="table-wrap">
+          <table class="log-table">
+            <thead>
+              <tr>
+                <th>Время</th>
+                <th>Кадр</th>
+                <th>Класс COCO</th>
+                <th class="align-right">Confidence</th>
+                <th class="align-right">BBox</th>
+              </tr>
+            </thead>
+            <tbody id="log-body"></tbody>
+          </table>
+          <p id="log-empty" class="muted-note">События распознавания появятся во время обработки.</p>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="./js/main.js"></script>
+  </body>
+</html>

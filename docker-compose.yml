@@ -1,0 +1,43 @@
+services:
+  ml:
+    build:
+      context: .
+      dockerfile: ml/Dockerfile
+    environment:
+      ML_GRPC_HOST: ${ML_GRPC_HOST:-0.0.0.0}
+      ML_GRPC_PORT: ${ML_GRPC_PORT:-50051}
+      MODEL_PATH: ${MODEL_PATH:-/models/yolov8n.pt}
+      UPLOAD_DIR: ${UPLOAD_DIR:-/data/uploads}
+      DEFAULT_CONFIDENCE: ${DEFAULT_CONFIDENCE:-0.35}
+      SAMPLE_EVERY_N_FRAMES: ${SAMPLE_EVERY_N_FRAMES:-5}
+      GRPC_MAX_WORKERS: ${GRPC_MAX_WORKERS:-4}
+      MAX_ANALYSIS_FRAMES: ${MAX_ANALYSIS_FRAMES:-300}
+    volumes:
+      - uploads:/data/uploads
+    restart: unless-stopped
+
+  gateway:
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+    depends_on:
+      - ml
+    environment:
+      HTTP_ADDR: ${HTTP_ADDR:-:8080}
+      ML_GRPC_ADDR: ${ML_GRPC_ADDR:-ml:50051}
+      UPLOAD_DIR: ${UPLOAD_DIR:-/data/uploads}
+      WEB_DIR: /app/web
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-52428800}
+      HTTP_TIMEOUT_SECONDS: ${HTTP_TIMEOUT_SECONDS:-30}
+      ANALYSIS_TIMEOUT_SECONDS: ${ANALYSIS_TIMEOUT_SECONDS:-300}
+      SHUTDOWN_TIMEOUT_SECONDS: ${SHUTDOWN_TIMEOUT_SECONDS:-10}
+      DEFAULT_CONFIDENCE: ${DEFAULT_CONFIDENCE:-0.35}
+      SAMPLE_EVERY_N_FRAMES: ${SAMPLE_EVERY_N_FRAMES:-5}
+    ports:
+      - "${GATEWAY_PORT:-8080}:8080"
+    volumes:
+      - uploads:/data/uploads
+    restart: unless-stopped
+
+volumes:
+  uploads:
