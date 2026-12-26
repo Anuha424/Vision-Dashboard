@@ -14,6 +14,26 @@ function computeContain(cw, ch, nw, nh) {
   return { x: (cw - width) / 2, y: 0, width, height: ch };
 }
 
+function drawCornerBrackets(ctx, x, y, w, h, color) {
+  const len = Math.max(8, Math.min(18, Math.min(w, h) * 0.24));
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(x, y + len);
+  ctx.lineTo(x, y);
+  ctx.lineTo(x + len, y);
+  ctx.moveTo(x + w - len, y);
+  ctx.lineTo(x + w, y);
+  ctx.lineTo(x + w, y + len);
+  ctx.moveTo(x, y + h - len);
+  ctx.lineTo(x, y + h);
+  ctx.lineTo(x + len, y + h);
+  ctx.moveTo(x + w - len, y + h);
+  ctx.lineTo(x + w, y + h);
+  ctx.lineTo(x + w, y + h - len);
+  ctx.stroke();
+}
+
 export function findFrameForTime(frames, timeMs) {
   if (frames.length === 0) {
     return null;
@@ -57,8 +77,9 @@ export function renderOverlay(canvas, stage, mediaEl, frame, options) {
       (!options.selectedClass || obj.className === options.selectedClass)
   );
 
-  ctx.font = "600 11px ui-monospace, Menlo, monospace";
+  ctx.font = "500 11px ui-monospace, Menlo, monospace";
   ctx.textBaseline = "top";
+  const occupied = [];
 
   for (const obj of items) {
     const x = fit.x + obj.bbox.x * fit.width;
@@ -67,20 +88,35 @@ export function renderOverlay(canvas, stage, mediaEl, frame, options) {
     const h = obj.bbox.height * fit.height;
     const color = classColor(obj.className);
 
-    ctx.fillStyle = `${color}22`;
+    ctx.fillStyle = `${color}16`;
     ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = `${color}99`;
+    ctx.lineWidth = 1.25;
     ctx.strokeRect(x, y, w, h);
+    drawCornerBrackets(ctx, x, y, w, h, color);
 
-    const text = `${obj.className} ${Math.round(obj.confidence * 100)}%`;
-    const tagW = ctx.measureText(text).width + 12;
-    const tagH = 18;
-    const tagY = y - tagH >= fit.y ? y - tagH : y;
-    ctx.fillStyle = color;
-    ctx.fillRect(x, tagY, tagW, tagH);
-    ctx.fillStyle = "#0b0d12";
-    ctx.fillText(text, x + 6, tagY + 3);
+    const text = `${obj.className} · ${Math.round(obj.confidence * 100)}%`;
+    const tagW = ctx.measureText(text).width + 14;
+    const tagH = 19;
+    const tagX = Math.max(fit.x, Math.min(x, fit.x + fit.width - tagW));
+    let tagY = y - tagH - 2 >= fit.y ? y - tagH - 2 : y + 2;
+
+    for (const prev of occupied) {
+      const ox = tagX < prev.x + prev.w + 2 && tagX + tagW > prev.x - 2;
+      const oy = tagY < prev.y + prev.h + 2 && tagY + tagH > prev.y - 2;
+      if (ox && oy && prev.y + prev.h + 3 + tagH <= fit.y + fit.height) {
+        tagY = prev.y + prev.h + 3;
+      }
+    }
+    occupied.push({ x: tagX, y: tagY, w: tagW, h: tagH });
+
+    ctx.fillStyle = "rgba(11, 13, 18, 0.86)";
+    ctx.fillRect(tagX, tagY, tagW, tagH);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(tagX, tagY, tagW, tagH);
+    ctx.fillStyle = "#f3f6fb";
+    ctx.fillText(text, tagX + 7, tagY + 4);
   }
 
   return items.length;

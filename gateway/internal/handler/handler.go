@@ -31,6 +31,7 @@ type Handler struct {
 	store           *storage.LocalStorage
 	analyzer        *service.AnalyzerService
 	webDir          string
+	patchesFile     string
 	analysisTimeout time.Duration
 	maxUploadBytes  int64
 	mu              sync.RWMutex
@@ -42,15 +43,21 @@ func New(store *storage.LocalStorage, analyzer *service.AnalyzerService, webDir 
 		store:           store,
 		analyzer:        analyzer,
 		webDir:          webDir,
+		patchesFile:     "",
 		analysisTimeout: analysisTimeout,
 		maxUploadBytes:  maxUploadBytes,
 		jobs:            make(map[string]JobMeta),
 	}
 }
 
+func (h *Handler) SetPatchesFile(path string) {
+	h.patchesFile = filepath.Clean(path)
+}
+
 func (h *Handler) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", h.handleHealth)
+	mux.HandleFunc("GET /api/patches", h.handlePatches)
 	mux.HandleFunc("POST /api/upload", h.handleUpload)
 	mux.HandleFunc("GET /api/stream/{jobId}", h.handleStream)
 	mux.HandleFunc("GET /api/media/{fileId}", h.handleMedia)
@@ -92,6 +99,22 @@ func (h *Handler) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"modelLoaded":    mlHealth.ModelLoaded,
 		"maxUploadBytes": h.maxUploadBytes,
 	})
+}
+
+func (h *Handler) handlePatches(w http.ResponseWriter, _ *http.Request) {
+	if h.patchesFile == "" {
+		http.Error(w, "PATCHS.TXT не найден", http.StatusNotFound)
+		return
+	}
+	data, err := os.ReadFile(h.patchesFile)
+	if err != nil {
+		http.Error(w, "PATCHS.TXT не найден", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
 }
 
 func (h *Handler) handleUpload(w http.ResponseWriter, r *http.Request) {

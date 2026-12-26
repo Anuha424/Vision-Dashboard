@@ -149,3 +149,203 @@ export function renderProgress(elements) {
   elements.statDuration.textContent = state.durationMs > 0 ? `${(state.durationMs / 1000).toFixed(1)} с` : "—";
   elements.statSource.textContent = state.mediaType === "video" ? "Видео" : state.mediaType === "image" ? "Фото" : "—";
 }
+
+export function renderTimeline(elements, currentTimeMs, durationMs, onSeek) {
+  if (!state.mediaUrl) {
+    elements.timelinePanel.hidden = true;
+    return;
+  }
+  elements.timelinePanel.hidden = false;
+
+  const track = elements.timelineTrack;
+  const playhead = elements.timelinePlayhead;
+  track.replaceChildren();
+
+  if (state.frames.length === 0) {
+    elements.timelineLabel.textContent = state.mediaType === "video" ? "Таймлайн детекций" : "Распределение уверенности";
+    elements.timelineMeta.textContent = "Ожидание первого кадра";
+    playhead.hidden = true;
+    track.append(playhead);
+    return;
+  }
+
+  const barColor = state.selectedClass ? classColor(state.selectedClass) : "#0a0a0a";
+
+  if (state.mediaType === "image") {
+    const buckets = [
+      { label: "0–40%", min: 0, max: 0.4 },
+      { label: "40–55%", min: 0.4, max: 0.55 },
+      { label: "55–70%", min: 0.55, max: 0.7 },
+      { label: "70–85%", min: 0.7, max: 0.85 },
+      { label: "85–100%", min: 0.85, max: 1.01 },
+    ];
+    const objects = state.frames.flatMap((frame) =>
+      (frame.objects || []).filter(
+        (obj) =>
+          obj.confidence >= state.confidenceThreshold &&
+          (!state.selectedClass || obj.className === state.selectedClass)
+      )
+    );
+    const counts = buckets.map((b) => ({
+      label: b.label,
+      count: objects.filter((o) => o.confidence >= b.min && o.confidence < b.max).length,
+    }));
+    const maxCount = Math.max(1, ...counts.map((c) => c.count));
+    elements.timelineLabel.textContent = "Распределение уверенности объектов";
+    elements.timelineMeta.textContent = `Всего: ${objects.length}`;
+    playhead.hidden = true;
+
+    for (const c of counts) {
+      const slot = document.createElement("div");
+      slot.className = "timeline-slot";
+      slot.title = `${c.label}: ${c.count}`;
+      const bar = document.createElement("span");
+      bar.className = "timeline-bar";
+      bar.style.backgroundColor = c.count === 0 ? "rgba(255,255,255,0.1)" : barColor;
+      bar.style.opacity = c.count === 0 ? "0.45" : "0.88";
+      bar.style.transform = `scaleY(${c.count === 0 ? 0.1 : Math.max(0.18, c.count / maxCount)})`;
+      slot.append(bar);
+      track.append(slot);
+    }
+    track.append(playhead);
+    return;
+  }
+
+  const sorted = [...state.frames].sort((a, b) => a.timestampMs - b.timestampMs);
+  const items = sorted.map((frame) => ({
+    frameIndex: frame.frameIndex,
+    timestampMs: frame.timestampMs,
+    count: (frame.objects || []).filter(
+      (obj) =>
+        obj.confidence >= state.confidenceThreshold &&
+        (!state.selectedClass || obj.className === state.selectedClass)
+    ).length,
+  }));
+  const maxCount = Math.max(1, ...items.map((item) => item.count));
+  const effDuration = Math.max(durationMs || 0, items[items.length - 1]?.timestampMs || 1);
+
+  elements.timelineLabel.textContent = "Таймлайн детекций · нажмите для перемотки";
+  elements.timelineMeta.textContent = `${formatTime(currentTimeMs)} / ${formatTime(effDuration)}`;
+
+  for (const item of items) {
+    const slot = document.createElement("button");
+    slot.type = "button";
+    slot.className = "timeline-slot";
+    slot.title = `Кадр #${item.frameIndex + 1} · ${formatTime(item.timestampMs)} · объектов: ${item.count}`;
+    slot.addEventListener("click", () => onSeek(item.timestampMs));
+    const bar = document.createElement("span");
+    bar.className = "timeline-bar";
+    bar.style.backgroundColor = item.count === 0 ? "rgba(255,255,255,0.12)" : barColor;
+    bar.style.opacity = item.count === 0 ? "0.4" : "0.82";
+    bar.style.transform = `scaleY(${item.count === 0 ? 0.1 : Math.max(0.18, item.count / maxCount)})`;
+    slot.append(bar);
+    track.append(slot);
+  }
+
+  const pct = Math.max(0, Math.min(100, (currentTimeMs / effDuration) * 100));
+  playhead.hidden = false;
+  playhead.style.left = `${pct}%`;
+  playhead.style.transform = "translateX(-50%)";
+  track.append(playhead);
+}
+
+export function parsePatches(raw) {
+  const releases = [];
+  let current = null;
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) {
+      continue;
+    }
+    const match = /^\[([^\]]+)\]\s+(\S+)(?:\s+[—-]\s+(.+))?$/.exec(line);
+    if (match) {
+      current = {
+        date: match[1].trim(),
+        version: match[2].trim(),
+        title: (match[3] || "Обновление").trim(),
+        items: [],
+      };
+      releases.push(current);
+      continue;
+    }
+    if (current && line.startsWith("-")) {
+      const cleaned = line.slice(1).trim();
+      const colonIdx = cleaned.indexOf(":");
+      if (colonIdx > 0 && colonIdx < 28) {
+        current.items.push({
+          category: cleaned.slice(0, colonIdx).trim(),
+          text: cleaned.slice(colonIdx + 1).trim(),
+        });
+      } else {
+        current.items.push({ category: "Изменение", text: cleaned });
+      }
+    }
+  }
+  return releases;
+}
+
+export function renderPatches(elements, rawText, mode) {
+  const releases = parsePatches(rawText);
+  elements.patchesMeta.textContent = `История патчей и обновлений проекта · Релизов: ${releases.length}`;
+  elements.patchesRaw.textContent = rawText;
+  elements.patchesEmpty.hidden = rawText.length > 0;
+  elements.patchesList.hidden = mode === "raw";
+  elements.patchesRaw.hidden = mode !== "raw";
+  elements.patchesList.replaceChildren();
+
+  if (mode === "raw") {
+    return;
+  }
+
+  for (const release of releases) {
+    const article = document.createElement("article");
+    article.className = "patch-release";
+
+    const header = document.createElement("div");
+    header.className = "patch-header";
+
+    const ver = document.createElement("span");
+    ver.className = "patch-version mono";
+    ver.textContent = release.version;
+
+    const sep1 = document.createElement("span");
+    sep1.textContent = "·";
+    sep1.className = "muted-inline";
+
+    const date = document.createElement("span");
+    date.className = "patch-date mono";
+    date.textContent = release.date;
+
+    const sep2 = document.createElement("span");
+    sep2.textContent = "·";
+    sep2.className = "muted-inline";
+
+    const title = document.createElement("h2");
+    title.className = "patch-title";
+    title.textContent = release.title;
+
+    header.append(ver, sep1, date, sep2, title);
+
+    const ul = document.createElement("ul");
+    ul.className = "patch-items";
+
+    for (const item of release.items) {
+      const li = document.createElement("li");
+      li.className = "patch-item";
+
+      const cat = document.createElement("span");
+      cat.className = "patch-cat";
+      cat.textContent = item.category;
+
+      const desc = document.createElement("span");
+      desc.className = "patch-desc";
+      desc.textContent = item.text;
+
+      li.append(cat, desc);
+      ul.append(li);
+    }
+
+    article.append(header, ul);
+    elements.patchesList.append(article);
+  }
+}

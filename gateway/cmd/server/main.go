@@ -35,6 +35,7 @@ func main() {
 
 	analyzer := service.NewAnalyzerService(mlClient, cfg.DefaultConfidence, cfg.SampleEveryNFrames)
 	h := handler.New(store, analyzer, cfg.WebDir, cfg.AnalysisTimeout, cfg.MaxUploadBytes)
+	h.SetPatchesFile(cfg.PatchesFile)
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,

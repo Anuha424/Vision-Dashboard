@@ -1,9 +1,29 @@
-import { fetchHealth, openStream, uploadMedia } from "./api.js";
+import { fetchHealth, fetchPatches, openStream, uploadMedia } from "./api.js";
 import { findFrameForTime, renderOverlay } from "./overlay.js";
 import { resetState, state } from "./state.js";
-import { formatBytes, formatTime, renderCounters, renderLogs, renderProgress } from "./ui.js";
+import {
+  formatBytes,
+  formatTime,
+  renderCounters,
+  renderLogs,
+  renderPatches,
+  renderProgress,
+  renderTimeline,
+} from "./ui.js";
 
 const elements = {
+  tabDashboard: document.getElementById("tab-dashboard"),
+  tabPatches: document.getElementById("tab-patches"),
+  dashboardView: document.getElementById("dashboard-view"),
+  patchesView: document.getElementById("patches-view"),
+  patchesMeta: document.getElementById("patches-meta"),
+  patchesModeStructured: document.getElementById("patches-mode-structured"),
+  patchesModeRaw: document.getElementById("patches-mode-raw"),
+  patchesCopy: document.getElementById("patches-copy"),
+  patchesRefresh: document.getElementById("patches-refresh"),
+  patchesList: document.getElementById("patches-list"),
+  patchesRaw: document.getElementById("patches-raw"),
+  patchesEmpty: document.getElementById("patches-empty"),
   fileInput: document.getElementById("file-input"),
   uploadTrigger: document.getElementById("upload-trigger"),
   emptyUploadBtn: document.getElementById("empty-upload-btn"),
@@ -17,6 +37,11 @@ const elements = {
   retryBtn: document.getElementById("retry-btn"),
   mediaMeta: document.getElementById("media-meta"),
   mediaFooter: document.getElementById("media-footer"),
+  timelinePanel: document.getElementById("timeline-panel"),
+  timelineLabel: document.getElementById("timeline-label"),
+  timelineMeta: document.getElementById("timeline-meta"),
+  timelineTrack: document.getElementById("timeline-track"),
+  timelinePlayhead: document.getElementById("timeline-playhead"),
   frameIndicator: document.getElementById("frame-indicator"),
   visibleCount: document.getElementById("visible-count"),
   toggleOverlay: document.getElementById("toggle-overlay"),
@@ -50,14 +75,25 @@ const elements = {
 
 let stopStream = null;
 let startedAt = 0;
+let patchesText = "";
+let patchesMode = "structured";
 
 function activeMediaElement() {
   return state.mediaType === "video" ? elements.videoPlayer : elements.imagePlayer;
 }
 
+function getCurrentTimeMs() {
+  return state.mediaType === "video" ? Math.round((elements.videoPlayer.currentTime || 0) * 1000) : 0;
+}
+
+function getDurationMs() {
+  const dur = elements.videoPlayer.duration;
+  return state.mediaType === "video" && Number.isFinite(dur) && dur > 0 ? Math.round(dur * 1000) : 0;
+}
+
 function drawCurrentFrame() {
   const mediaEl = activeMediaElement();
-  const timeMs = state.mediaType === "video" ? Math.round((elements.videoPlayer.currentTime || 0) * 1000) : 0;
+  const timeMs = getCurrentTimeMs();
   const frame = findFrameForTime(state.frames, timeMs);
   const count = renderOverlay(elements.overlayCanvas, elements.dropZone, mediaEl, frame, {
     showOverlay: state.showOverlay,
@@ -66,6 +102,12 @@ function drawCurrentFrame() {
   });
   elements.frameIndicator.textContent = `Кадр ${frame ? frame.frameIndex + 1 : 0} · ${formatTime(timeMs)}`;
   elements.visibleCount.textContent = `В кадре: ${count}`;
+  renderTimeline(elements, timeMs, getDurationMs(), (targetMs) => {
+    if (state.mediaType === "video") {
+      elements.videoPlayer.currentTime = targetMs / 1000;
+      drawCurrentFrame();
+    }
+  });
 }
 
 function refreshView() {
@@ -86,12 +128,40 @@ function refreshView() {
   drawCurrentFrame();
 }
 
+function switchTab(tab) {
+  const showPatches = tab === "patches";
+  elements.dashboardView.hidden = showPatches;
+  elements.patchesView.hidden = !showPatches;
+  elements.tabDashboard.classList.toggle("active", !showPatches);
+  elements.tabPatches.classList.toggle("active", showPatches);
+  if (showPatches) {
+    loadPatches();
+  } else {
+    drawCurrentFrame();
+  }
+}
+
+async function loadPatches() {
+  elements.patchesEmpty.hidden = false;
+  elements.patchesEmpty.textContent = "Загрузка истории обновлений...";
+  try {
+    patchesText = await fetchPatches();
+    renderPatches(elements, patchesText, patchesMode);
+  } catch (err) {
+    elements.patchesList.replaceChildren();
+    elements.patchesRaw.textContent = "";
+    elements.patchesEmpty.hidden = false;
+    elements.patchesEmpty.textContent = err.message || "Ошибка загрузки PATCHS.TXT";
+  }
+}
+
 function clearWorkspace() {
   if (stopStream) {
     stopStream();
     stopStream = null;
   }
   resetState();
+  elements.dropZone.classList.remove("has-media");
   elements.emptyState.hidden = false;
   elements.imagePlayer.hidden = true;
   elements.imagePlayer.removeAttribute("src");
@@ -99,6 +169,7 @@ function clearWorkspace() {
   elements.videoPlayer.removeAttribute("src");
   elements.errorOverlay.hidden = true;
   elements.mediaFooter.hidden = true;
+  elements.timelinePanel.hidden = true;
   elements.toggleOverlay.hidden = true;
   elements.resetBtn.hidden = true;
   elements.mediaMeta.textContent = "JPEG, PNG, MP4 (H.264), WebM · до 50 МБ";
@@ -121,6 +192,7 @@ async function loadHealth() {
 }
 
 async function handleFile(file) {
+  switchTab("dashboard");
   if (stopStream) {
     stopStream();
     stopStream = null;
@@ -141,6 +213,7 @@ async function handleFile(file) {
     state.progress = 2;
     startedAt = performance.now();
 
+    elements.dropZone.classList.add("has-media");
     elements.emptyState.hidden = true;
     elements.mediaFooter.hidden = false;
     elements.toggleOverlay.hidden = false;
@@ -206,6 +279,40 @@ async function handleFile(file) {
     refreshView();
   }
 }
+
+elements.tabDashboard.addEventListener("click", () => switchTab("dashboard"));
+elements.tabPatches.addEventListener("click", () => switchTab("patches"));
+
+elements.patchesModeStructured.addEventListener("click", () => {
+  patchesMode = "structured";
+  elements.patchesModeStructured.classList.add("active");
+  elements.patchesModeRaw.classList.remove("active");
+  renderPatches(elements, patchesText, patchesMode);
+});
+
+elements.patchesModeRaw.addEventListener("click", () => {
+  patchesMode = "raw";
+  elements.patchesModeRaw.classList.add("active");
+  elements.patchesModeStructured.classList.remove("active");
+  renderPatches(elements, patchesText, patchesMode);
+});
+
+elements.patchesCopy.addEventListener("click", async () => {
+  if (!patchesText) {
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(patchesText);
+    elements.patchesCopy.textContent = "Скопировано";
+    window.setTimeout(() => {
+      elements.patchesCopy.textContent = "Копировать";
+    }, 1500);
+  } catch {
+    elements.patchesCopy.textContent = "Копировать";
+  }
+});
+
+elements.patchesRefresh.addEventListener("click", () => loadPatches());
 
 elements.uploadTrigger.addEventListener("click", () => elements.fileInput.click());
 elements.emptyUploadBtn.addEventListener("click", () => elements.fileInput.click());

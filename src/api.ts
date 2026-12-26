@@ -11,6 +11,14 @@ export async function fetchHealth(): Promise<HealthStatus> {
   return { ...data, latencyMs };
 }
 
+export async function fetchPatches(): Promise<string> {
+  const response = await fetch("/api/patches", { cache: "no-store" });
+  if (!response.ok) {
+    throw new Error("Не удалось загрузить файл PATCHS.TXT.");
+  }
+  return response.text();
+}
+
 export async function validateUploadBinary(file: Blob): Promise<UploadValidationResult> {
   const response = await fetch("/api/validate-upload", {
     method: "POST",

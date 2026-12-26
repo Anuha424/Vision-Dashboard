@@ -5,19 +5,24 @@ import { ClassCountersCard } from "./components/ClassCountersCard";
 import { DockerStackView } from "./components/DockerStackView";
 import { EventLogCard } from "./components/EventLogCard";
 import { MediaViewport } from "./components/MediaViewport";
+import { PatchesView } from "./components/PatchesView";
 import { ProgressCard } from "./components/ProgressCard";
+import { SnowCanvas } from "./components/SnowCanvas";
+import { SnowmanWorkshop } from "./components/SnowmanWorkshop";
 import { SystemStatusCard } from "./components/SystemStatusCard";
 import { ACCEPTED_EXTENSIONS, MAX_CLIENT_UPLOAD_BYTES } from "./constants";
 import { encodeImageUrlToFrame, extractVideoFrames } from "./media";
 import { FrameResult, HealthStatus, JobStatus, LogEntry, SampleScene } from "./types";
 
-type ActiveTab = "workspace" | "events" | "docker";
+type ActiveTab = "workspace" | "events" | "patches" | "docker";
 
 interface ActiveMediaSource {
   kind: "file" | "sample";
   file?: File;
   sample?: SampleScene;
 }
+
+const BALL_COST = 30;
 
 export default function App() {
   const headerInputRef = useRef<HTMLInputElement | null>(null);
@@ -44,6 +49,84 @@ export default function App() {
   const [seekRequest, setSeekRequest] = useState<{ timestampMs: number; nonce: number } | null>(null);
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [healthLoading, setHealthLoading] = useState(false);
+
+  const [snowEnabled, setSnowEnabled] = useState(true);
+  const [snowBurstKey, setSnowBurstKey] = useState(0);
+  const [snowCharge, setSnowCharge] = useState(40);
+  const [rolledBalls, setRolledBalls] = useState(0);
+  const [stackedBalls, setStackedBalls] = useState(0);
+  const [cardSnow, setCardSnow] = useState<Record<string, number>>({
+    media: 0.72,
+    counters: 0.85,
+    status: 0.65,
+    progress: 0.78,
+    log: 0.7,
+    patches: 0.8,
+    docker: 0.75,
+  });
+
+  const handleFlakeAccumulate = useCallback(() => {
+    setCardSnow((prev) => {
+      const next: Record<string, number> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        next[k] = Math.min(1, v + 0.08);
+      }
+      return next;
+    });
+    setSnowCharge((prev) => Math.min(100, prev + 4));
+  }, []);
+
+  const handleScoopCardSnow = useCallback((cardKey: string) => {
+    setCardSnow((prev) => {
+      const current = prev[cardKey] ?? 0.5;
+      if (current <= 0.1) {
+        return prev;
+      }
+      return { ...prev, [cardKey]: Math.max(0.08, current - 0.35) };
+    });
+    setSnowCharge((prev) => Math.min(100, prev + 18));
+    setSnowBurstKey((k) => k + 1);
+  }, []);
+
+  const handleGatherSnow = useCallback(() => {
+    setSnowCharge((prev) => Math.min(100, prev + 20));
+    setSnowBurstKey((k) => k + 1);
+  }, []);
+
+  const handleRollBall = useCallback(() => {
+    setSnowCharge((prev) => {
+      if (prev < BALL_COST) {
+        return prev;
+      }
+      setRolledBalls((currentRolled) => {
+        if (currentRolled + stackedBalls >= 3) {
+          return currentRolled;
+        }
+        return currentRolled + 1;
+      });
+      return prev - BALL_COST;
+    });
+  }, [stackedBalls]);
+
+  const handleStackBall = useCallback(() => {
+    if (rolledBalls <= 0 || stackedBalls >= 3) {
+      return;
+    }
+    setRolledBalls((r) => Math.max(0, r - 1));
+    setStackedBalls((s) => {
+      const next = Math.min(3, s + 1);
+      if (next === 3) {
+        setSnowBurstKey((k) => k + 1);
+      }
+      return next;
+    });
+  }, [rolledBalls, stackedBalls]);
+
+  const handleResetSnowman = useCallback(() => {
+    setRolledBalls(0);
+    setStackedBalls(0);
+    setSnowCharge((prev) => Math.max(prev, 45));
+  }, []);
 
   const refreshHealth = useCallback(async () => {
     setHealthLoading(true);
@@ -335,8 +418,14 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen bg-[#0f1115] text-slate-100">
-      <header className="sticky top-0 z-20 border-b border-white/10 bg-[#0f1115]/90 backdrop-blur-md">
+    <div className="min-h-screen bg-[#f6f6f4] pb-20 text-[#0a0a0a]">
+      <SnowCanvas
+        enabled={snowEnabled}
+        burstKey={snowBurstKey}
+        onFlakeAccumulate={handleFlakeAccumulate}
+      />
+
+      <header className="sticky top-0 z-20 border-b border-black/10 bg-[#f6f6f4]/90 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 px-4 sm:gap-8 sm:px-6">
           <a
             href="#top"
@@ -344,19 +433,19 @@ export default function App() {
               e.preventDefault();
               setActiveTab("workspace");
             }}
-            className="font-display text-base font-bold tracking-tight text-slate-100 whitespace-nowrap shrink-0 sm:text-lg"
+            className="font-display text-lg font-bold tracking-tight text-[#0a0a0a] whitespace-nowrap shrink-0 sm:text-xl"
           >
             Vision Dashboard
           </a>
 
-          <nav className="flex items-center gap-4 text-xs font-medium sm:gap-6 sm:text-sm" aria-label="Основная навигация">
+          <nav className="flex items-center gap-3 overflow-x-auto text-xs font-medium sm:gap-6 sm:text-sm" aria-label="Основная навигация">
             <button
               type="button"
               onClick={() => setActiveTab("workspace")}
               className={`transition-colors whitespace-nowrap shrink-0 cursor-pointer pb-0.5 ${
                 activeTab === "workspace"
-                  ? "text-slate-100 border-b border-blue-500"
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "border-b border-[#0a0a0a] text-[#0a0a0a]"
+                  : "text-[#737373] hover:text-[#0a0a0a]"
               }`}
             >
               Дашборд
@@ -366,19 +455,30 @@ export default function App() {
               onClick={() => setActiveTab("events")}
               className={`transition-colors whitespace-nowrap shrink-0 cursor-pointer pb-0.5 ${
                 activeTab === "events"
-                  ? "text-slate-100 border-b border-blue-500"
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "border-b border-[#0a0a0a] text-[#0a0a0a]"
+                  : "text-[#737373] hover:text-[#0a0a0a]"
               }`}
             >
               Журнал
             </button>
             <button
               type="button"
+              onClick={() => setActiveTab("patches")}
+              className={`font-mono-tabular transition-colors whitespace-nowrap shrink-0 cursor-pointer pb-0.5 ${
+                activeTab === "patches"
+                  ? "border-b border-[#0a0a0a] text-[#0a0a0a]"
+                  : "text-[#737373] hover:text-[#0a0a0a]"
+              }`}
+            >
+              PATCHS.TXT
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab("docker")}
               className={`transition-colors whitespace-nowrap shrink-0 cursor-pointer pb-0.5 ${
                 activeTab === "docker"
-                  ? "text-slate-100 border-b border-blue-500"
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "border-b border-[#0a0a0a] text-[#0a0a0a]"
+                  : "text-[#737373] hover:text-[#0a0a0a]"
               }`}
             >
               Стек Docker
@@ -402,7 +502,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => headerInputRef.current?.click()}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#3b82f6] px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-[#2563eb] whitespace-nowrap shrink-0 cursor-pointer sm:px-4"
+              className="inline-flex items-center gap-2 rounded-lg bg-[#0a0a0a] px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-[#262626] whitespace-nowrap shrink-0 cursor-pointer sm:px-4"
             >
               <Upload className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Загрузить медиа</span>
@@ -412,16 +512,29 @@ export default function App() {
         </div>
       </header>
 
-      <main id="top" className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6 sm:py-6">
-        {activeTab === "docker" ? (
-          <DockerStackView />
+      <main id="top" className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8">
+        {activeTab === "patches" ? (
+          <PatchesView
+            snowEnabled={snowEnabled}
+            snowLevel={cardSnow.patches ?? 0.75}
+            onScoopSnow={() => handleScoopCardSnow("patches")}
+          />
+        ) : activeTab === "docker" ? (
+          <DockerStackView
+            snowEnabled={snowEnabled}
+            snowLevel={cardSnow.docker ?? 0.75}
+            onScoopSnow={() => handleScoopCardSnow("docker")}
+          />
         ) : activeTab === "events" ? (
-          <div className="grid grid-cols-1 gap-4">
+          <div className="grid grid-cols-1 gap-5">
             <EventLogCard
               entries={logEntries}
               selectedClass={selectedClass}
               confidenceThreshold={confidenceThreshold}
               mediaType={mediaType}
+              snowEnabled={snowEnabled}
+              snowLevel={cardSnow.log ?? 0.7}
+              onScoopSnow={() => handleScoopCardSnow("log")}
               onJumpToTime={handleJumpToTime}
               onSelectClass={setSelectedClass}
             />
@@ -429,11 +542,14 @@ export default function App() {
               counts={classCounts}
               totalObjects={totalDetections}
               selectedClass={selectedClass}
+              snowEnabled={snowEnabled}
+              snowLevel={cardSnow.counters ?? 0.8}
+              onScoopSnow={() => handleScoopCardSnow("counters")}
               onSelectClass={setSelectedClass}
             />
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             <div className="lg:col-span-8">
               <MediaViewport
                 status={status}
@@ -447,6 +563,9 @@ export default function App() {
                 confidenceThreshold={confidenceThreshold}
                 errorMessage={errorMessage}
                 seekRequest={seekRequest}
+                snowEnabled={snowEnabled}
+                snowLevel={cardSnow.media ?? 0.72}
+                onScoopSnow={() => handleScoopCardSnow("media")}
                 onSelectFile={handleSelectFile}
                 onSelectSample={handleSelectSample}
                 onRetry={handleRetry}
@@ -455,17 +574,23 @@ export default function App() {
               />
             </div>
 
-            <div className="flex flex-col gap-4 lg:col-span-4">
+            <div className="flex flex-col gap-5 lg:col-span-4">
               <ClassCountersCard
                 counts={classCounts}
                 totalObjects={totalDetections}
                 selectedClass={selectedClass}
+                snowEnabled={snowEnabled}
+                snowLevel={cardSnow.counters ?? 0.85}
+                onScoopSnow={() => handleScoopCardSnow("counters")}
                 onSelectClass={setSelectedClass}
               />
               <SystemStatusCard
                 health={health}
                 loading={healthLoading}
                 confidenceThreshold={confidenceThreshold}
+                snowEnabled={snowEnabled}
+                snowLevel={cardSnow.status ?? 0.65}
+                onScoopSnow={() => handleScoopCardSnow("status")}
                 onConfidenceChange={setConfidenceThreshold}
                 onRefresh={refreshHealth}
               />
@@ -481,6 +606,9 @@ export default function App() {
                 totalDetections={totalDetections}
                 mediaType={mediaType}
                 errorMessage={errorMessage}
+                snowEnabled={snowEnabled}
+                snowLevel={cardSnow.progress ?? 0.78}
+                onScoopSnow={() => handleScoopCardSnow("progress")}
                 onCancel={handleCancel}
                 onRetry={handleRetry}
               />
@@ -492,6 +620,9 @@ export default function App() {
                 selectedClass={selectedClass}
                 confidenceThreshold={confidenceThreshold}
                 mediaType={mediaType}
+                snowEnabled={snowEnabled}
+                snowLevel={cardSnow.log ?? 0.7}
+                onScoopSnow={() => handleScoopCardSnow("log")}
                 onJumpToTime={handleJumpToTime}
                 onSelectClass={setSelectedClass}
               />
@@ -499,6 +630,18 @@ export default function App() {
           </div>
         )}
       </main>
+
+      <SnowmanWorkshop
+        snowEnabled={snowEnabled}
+        snowCharge={snowCharge}
+        rolledBalls={rolledBalls}
+        stackedBalls={stackedBalls}
+        onToggleSnow={() => setSnowEnabled((prev) => !prev)}
+        onGatherSnow={handleGatherSnow}
+        onRollBall={handleRollBall}
+        onStackBall={handleStackBall}
+        onResetSnowman={handleResetSnowman}
+      />
     </div>
   );
 }

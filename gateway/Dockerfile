@@ -25,6 +25,7 @@ WORKDIR /app
 
 COPY --from=builder /out/gateway /app/gateway
 COPY web /app/web
+COPY PATCHS.TXT /app/PATCHS.TXT
 
 RUN mkdir -p /data/uploads && chown -R appuser:appuser /data/uploads /app
 

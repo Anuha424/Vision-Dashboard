@@ -314,6 +314,20 @@ async function createApp(): Promise<express.Express> {
     });
   });
 
+  const patchesPath = path.resolve(process.cwd(), "PATCHS.TXT");
+
+  app.get("/api/patches", (_req: Request, res: Response) => {
+    fs.readFile(patchesPath, "utf-8", (err, content) => {
+      if (err) {
+        res.status(404).type("text/plain; charset=utf-8").send("PATCHS.TXT не найден.");
+        return;
+      }
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "no-store");
+      res.type("text/plain; charset=utf-8").send(content);
+    });
+  });
+
   app.post(
     "/api/validate-upload",
     express.raw({ type: "*/*", limit: MAX_UPLOAD_BYTES + 1024 }),

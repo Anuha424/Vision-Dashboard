@@ -1,9 +1,13 @@
 import { getClassColor } from "../constants";
+import { SnowCap } from "./SnowCap";
 
 interface ClassCountersCardProps {
   counts: Array<{ className: string; count: number }>;
   totalObjects: number;
   selectedClass: string | null;
+  snowEnabled: boolean;
+  snowLevel: number;
+  onScoopSnow: () => void;
   onSelectClass: (className: string | null) => void;
 }
 
@@ -11,23 +15,27 @@ export function ClassCountersCard({
   counts,
   totalObjects,
   selectedClass,
+  snowEnabled,
+  snowLevel,
+  onScoopSnow,
   onSelectClass,
 }: ClassCountersCardProps) {
   const maxCount = counts.length > 0 ? counts[0].count : 1;
 
   return (
     <section className="bento-card flex flex-col">
+      <SnowCap visible={snowEnabled} level={snowLevel} onScoop={onScoopSnow} />
       <div className="flex items-center justify-between gap-2 pb-3">
         <div>
-          <h2 className="font-display text-sm font-semibold text-slate-100">
+          <h2 className="font-display text-base font-semibold text-[#0a0a0a]">
             Классы объектов
           </h2>
-          <p className="mt-0.5 text-xs text-slate-400">
+          <p className="mt-0.5 text-xs text-[#525252]">
             Всего:{" "}
-            <span className="font-mono-tabular font-semibold text-slate-200">
+            <span className="font-mono-tabular font-semibold text-[#0a0a0a]">
               {totalObjects}
             </span>
-            <span className="mx-1.5 text-slate-600">·</span>
+            <span className="mx-1.5 text-black/25">·</span>
             COCO-метки
           </p>
         </div>
@@ -36,16 +44,16 @@ export function ClassCountersCard({
           <button
             type="button"
             onClick={() => onSelectClass(null)}
-            className="rounded-lg border border-white/10 px-2.5 py-1 text-xs font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
+            className="rounded-lg border border-black/15 px-2.5 py-1 text-xs font-medium text-[#0a0a0a] transition-colors hover:bg-black/5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             Сбросить
           </button>
         )}
       </div>
 
-      <div className="border-t border-white/10 pt-3 flex-1">
+      <div className="border-t border-black/10 pt-3 flex-1">
         {counts.length === 0 ? (
-          <div className="flex min-h-[150px] flex-col items-center justify-center text-center text-xs text-slate-500">
+          <div className="flex min-h-[140px] flex-col items-center justify-center text-center text-xs text-[#737373]">
             После анализа здесь появятся счётчики распознанных классов.
           </div>
         ) : (
@@ -61,7 +69,7 @@ export function ClassCountersCard({
                     type="button"
                     onClick={() => onSelectClass(isSelected ? null : item.className)}
                     className={`w-full rounded-lg px-2.5 py-2 text-left transition-colors cursor-pointer ${
-                      isSelected ? "bg-white/10" : "hover:bg-white/[0.04]"
+                      isSelected ? "bg-black/[0.08]" : "hover:bg-black/[0.04]"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 text-xs">
@@ -70,19 +78,19 @@ export function ClassCountersCard({
                           className="h-2.5 w-2.5 rounded-[3px] shrink-0"
                           style={{ backgroundColor: color }}
                         />
-                        <span className="font-mono-tabular truncate font-medium text-slate-100">
+                        <span className="font-mono-tabular truncate font-medium text-[#0a0a0a]">
                           {item.className}
                         </span>
                       </span>
-                      <span className="font-mono-tabular shrink-0 font-semibold text-slate-200">
+                      <span className="font-mono-tabular shrink-0 font-semibold text-[#0a0a0a]">
                         {item.count}
                       </span>
                     </div>
-                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-black/[0.07]">
                       <div
                         className="h-full w-full origin-left rounded-full transition-transform duration-300"
                         style={{
-                          backgroundColor: color,
+                          backgroundColor: isSelected ? "#0a0a0a" : color,
                           transform: `scaleX(${ratio})`,
                         }}
                       />

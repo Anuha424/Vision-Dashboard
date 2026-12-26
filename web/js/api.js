@@ -4,6 +4,14 @@ export async function fetchHealth() {
   return { ok: response.ok, data };
 }
 
+export async function fetchPatches() {
+  const response = await fetch("/api/patches", { cache: "no-store" });
+  if (!response.ok) {
+    throw new Error("Не удалось загрузить файл PATCHS.TXT");
+  }
+  return response.text();
+}
+
 export async function uploadMedia(file, confidence) {
   const form = new FormData();
   form.append("file", file);

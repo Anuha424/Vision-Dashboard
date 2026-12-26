@@ -3,6 +3,8 @@ import { AlertCircle, Film, Image as ImageIcon, Play, RefreshCw, Upload } from "
 import { ACCEPTED_EXTENSIONS, getClassColor, SAMPLE_SCENES } from "../constants";
 import { computeContainRect, formatBytes, formatTimeMs } from "../media";
 import { DetectionObject, FrameResult, JobStatus, SampleScene } from "../types";
+import { DetectionTimeline } from "./DetectionTimeline";
+import { SnowCap } from "./SnowCap";
 
 interface MediaViewportProps {
   status: JobStatus;
@@ -16,6 +18,9 @@ interface MediaViewportProps {
   confidenceThreshold: number;
   errorMessage: string | null;
   seekRequest: { timestampMs: number; nonce: number } | null;
+  snowEnabled: boolean;
+  snowLevel: number;
+  onScoopSnow: () => void;
   onSelectFile: (file: File) => void;
   onSelectSample: (scene: SampleScene) => void;
   onRetry: () => void;
@@ -42,6 +47,33 @@ function findClosestFrame(frames: FrameResult[], timeMs: number): FrameResult | 
   return best;
 }
 
+function drawCornerBrackets(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color: string
+) {
+  const len = Math.max(8, Math.min(18, Math.min(w, h) * 0.24));
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(x, y + len);
+  ctx.lineTo(x, y);
+  ctx.lineTo(x + len, y);
+  ctx.moveTo(x + w - len, y);
+  ctx.lineTo(x + w, y);
+  ctx.lineTo(x + w, y + len);
+  ctx.moveTo(x, y + h - len);
+  ctx.lineTo(x, y + h);
+  ctx.lineTo(x + len, y + h);
+  ctx.moveTo(x + w - len, y + h);
+  ctx.lineTo(x + w, y + h);
+  ctx.lineTo(x + w, y + h - len);
+  ctx.stroke();
+}
+
 export function MediaViewport({
   status,
   mediaUrl,
@@ -54,6 +86,9 @@ export function MediaViewport({
   confidenceThreshold,
   errorMessage,
   seekRequest,
+  snowEnabled,
+  snowLevel,
+  onScoopSnow,
   onSelectFile,
   onSelectSample,
   onRetry,
@@ -67,6 +102,7 @@ export function MediaViewport({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [currentTimeMs, setCurrentTimeMs] = useState(0);
+  const [durationMs, setDurationMs] = useState(0);
   const [showOverlay, setShowOverlay] = useState(true);
   const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
   const [failedSamples, setFailedSamples] = useState<Record<string, boolean>>({});
@@ -74,16 +110,28 @@ export function MediaViewport({
   useEffect(() => {
     setNaturalSize(mediaDimensions);
     setCurrentTimeMs(0);
+    setDurationMs(0);
   }, [mediaUrl, mediaDimensions]);
 
+  const seekToTimestamp = useCallback(
+    (timestampMs: number) => {
+      if (!videoRef.current || mediaType !== "video") {
+        return;
+      }
+      const targetSec = Math.max(0, timestampMs / 1000);
+      videoRef.current.currentTime = targetSec;
+      setCurrentTimeMs(timestampMs);
+      onActiveTimeChange(timestampMs);
+    },
+    [mediaType, onActiveTimeChange]
+  );
+
   useEffect(() => {
-    if (!seekRequest || !videoRef.current || mediaType !== "video") {
+    if (!seekRequest) {
       return;
     }
-    const targetSec = Math.max(0, seekRequest.timestampMs / 1000);
-    videoRef.current.currentTime = targetSec;
-    setCurrentTimeMs(seekRequest.timestampMs);
-  }, [seekRequest, mediaType]);
+    seekToTimestamp(seekRequest.timestampMs);
+  }, [seekRequest, seekToTimestamp]);
 
   const drawOverlay = useCallback(
     (activeTimeMs: number) => {
@@ -136,8 +184,9 @@ export function MediaViewport({
           (!selectedClass || obj.className === selectedClass)
       );
 
-      ctx.font = '600 11px "JetBrains Mono", ui-monospace, monospace';
+      ctx.font = '500 11px "JetBrains Mono", ui-monospace, monospace';
       ctx.textBaseline = "top";
+      const occupiedTags: Array<{ x: number; y: number; w: number; h: number }> = [];
 
       for (const obj of visibleObjects) {
         const x = fit.x + obj.bbox.x * fit.width;
@@ -146,26 +195,43 @@ export function MediaViewport({
         const h = obj.bbox.height * fit.height;
         const color = getClassColor(obj.className);
 
-        ctx.fillStyle = `${color}22`;
+        ctx.fillStyle = `${color}16`;
         ctx.fillRect(x, y, w, h);
 
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = `${color}99`;
+        ctx.lineWidth = 1.25;
         ctx.strokeRect(x, y, w, h);
 
-        const labelText = `${obj.className} ${Math.round(obj.confidence * 100)}%`;
+        drawCornerBrackets(ctx, x, y, w, h, color);
+
+        const labelText = `${obj.className} · ${Math.round(obj.confidence * 100)}%`;
         const metrics = ctx.measureText(labelText);
-        const padX = 6;
-        const tagH = 18;
+        const padX = 7;
+        const tagH = 19;
         const tagW = metrics.width + padX * 2;
         const tagX = Math.max(fit.x, Math.min(x, fit.x + fit.width - tagW));
-        const tagY = y - tagH >= fit.y ? y - tagH : y;
+        let tagY = y - tagH - 2 >= fit.y ? y - tagH - 2 : y + 2;
 
-        ctx.fillStyle = color;
+        for (const prev of occupiedTags) {
+          const overlapsX = tagX < prev.x + prev.w + 2 && tagX + tagW > prev.x - 2;
+          const overlapsY = tagY < prev.y + prev.h + 2 && tagY + tagH > prev.y - 2;
+          if (overlapsX && overlapsY) {
+            const shifted = prev.y + prev.h + 3;
+            if (shifted + tagH <= fit.y + fit.height) {
+              tagY = shifted;
+            }
+          }
+        }
+        occupiedTags.push({ x: tagX, y: tagY, w: tagW, h: tagH });
+
+        ctx.fillStyle = "rgba(10, 10, 10, 0.88)";
         ctx.fillRect(tagX, tagY, tagW, tagH);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(tagX, tagY, tagW, tagH);
 
-        ctx.fillStyle = "#0b0d12";
-        ctx.fillText(labelText, tagX + padX, tagY + 3);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(labelText, tagX + padX, tagY + 4);
       }
     },
     [showOverlay, mediaUrl, frames, mediaType, naturalSize, confidenceThreshold, selectedClass]
@@ -217,6 +283,9 @@ export function MediaViewport({
       if (video.videoWidth > 0 && video.videoHeight > 0) {
         setNaturalSize({ width: video.videoWidth, height: video.videoHeight });
       }
+      if (Number.isFinite(video.duration) && video.duration > 0) {
+        setDurationMs(Math.round(video.duration * 1000));
+      }
       drawOverlay(0);
     };
 
@@ -252,24 +321,25 @@ export function MediaViewport({
 
   return (
     <section className="bento-card-flush flex flex-col">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-5 py-3.5">
+      <SnowCap visible={snowEnabled} level={snowLevel} onScoop={onScoopSnow} />
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/10 px-5 py-3.5">
         <div className="min-w-0">
-          <h2 className="font-display text-sm font-semibold text-slate-100">
+          <h2 className="font-display text-base font-semibold text-[#0a0a0a]">
             Просмотр и разметка объектов
           </h2>
-          <p className="mt-0.5 truncate text-xs text-slate-400">
+          <p className="mt-0.5 truncate text-xs text-[#525252]">
             {fileName ? (
               <>
-                <span className="text-slate-300">{fileName}</span>
+                <span className="text-[#0a0a0a]">{fileName}</span>
                 {fileSizeBytes > 0 && (
                   <>
-                    <span className="mx-1.5 text-slate-600">·</span>
+                    <span className="mx-1.5 text-black/25">·</span>
                     <span className="font-mono-tabular">{formatBytes(fileSizeBytes)}</span>
                   </>
                 )}
                 {naturalSize && (
                   <>
-                    <span className="mx-1.5 text-slate-600">·</span>
+                    <span className="mx-1.5 text-black/25">·</span>
                     <span className="font-mono-tabular">
                       {naturalSize.width}×{naturalSize.height}
                     </span>
@@ -290,8 +360,8 @@ export function MediaViewport({
                 onClick={() => setShowOverlay((prev) => !prev)}
                 className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   showOverlay
-                    ? "border-blue-500/40 bg-blue-500/15 text-blue-300"
-                    : "border-white/10 bg-transparent text-slate-300 hover:bg-white/5"
+                    ? "border-[#0a0a0a] bg-[#0a0a0a] text-white"
+                    : "border-black/15 bg-transparent text-[#0a0a0a] hover:bg-black/5"
                 }`}
               >
                 {showOverlay ? "Рамки вкл." : "Рамки выкл."}
@@ -299,7 +369,7 @@ export function MediaViewport({
               <button
                 type="button"
                 onClick={onReset}
-                className="rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:bg-white/5 hover:text-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
+                className="rounded-lg border border-black/15 px-3 py-1.5 text-xs font-medium text-[#0a0a0a] transition-colors hover:bg-black/5 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Новый файл
               </button>
@@ -316,9 +386,9 @@ export function MediaViewport({
         }}
         onDragLeave={() => setIsDragging(false)}
         onDrop={handleDrop}
-        className={`relative flex min-h-[340px] w-full flex-1 flex-col justify-center bg-[#090b0f] sm:min-h-[420px] lg:min-h-[460px] ${
-          isDragging ? "outline-2 outline-dashed outline-blue-500 -outline-offset-4" : ""
-        }`}
+        className={`relative flex min-h-[340px] w-full flex-1 flex-col justify-center overflow-hidden sm:min-h-[420px] lg:min-h-[450px] ${
+          mediaUrl ? "bg-[#0d0d0d]" : "stage-grid-bg"
+        } ${isDragging ? "outline-2 outline-dashed outline-[#0a0a0a] -outline-offset-4" : ""}`}
       >
         <input
           ref={inputRef}
@@ -335,40 +405,40 @@ export function MediaViewport({
         />
 
         {!mediaUrl ? (
-          <div className="flex flex-col items-center justify-between gap-6 p-6 sm:p-8">
+          <div className="panel-reveal flex flex-col items-center justify-between gap-7 p-6 sm:p-9">
             <div className="flex max-w-md flex-col items-center text-center">
-              <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-white/10 bg-white/[0.03] text-slate-200">
+              <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-black/15 bg-white text-[#0a0a0a]">
                 <Upload className="h-5 w-5" />
               </div>
-              <h3 className="font-display text-lg font-semibold text-slate-100 text-balance">
+              <h3 className="font-display text-2xl font-semibold tracking-tight text-[#0a0a0a] text-balance">
                 Загрузите изображение или видео для анализа
               </h3>
-              <p className="mt-2 text-sm leading-relaxed text-slate-400">
-                Перетащите файл в эту область или выберите с устройства. Система проверит MIME по содержимому и выполнит потоковую детекцию объектов COCO.
+              <p className="mt-2.5 text-sm leading-relaxed text-[#4a4a4a]">
+                Перетащите файл в эту область или выберите с устройства. Система проверит формат по содержимому и потоково нанесёт рамки объектов COCO.
               </p>
               <button
                 type="button"
                 onClick={() => inputRef.current?.click()}
-                className="mt-5 inline-flex items-center gap-2 rounded-lg bg-[#3b82f6] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#2563eb] cursor-pointer whitespace-nowrap"
+                className="mt-5 inline-flex items-center gap-2 rounded-lg bg-[#0a0a0a] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#262626] cursor-pointer whitespace-nowrap"
               >
                 <Upload className="h-4 w-4" />
                 Выбрать файл
               </button>
-              <div className="mt-3 flex items-center gap-3 text-xs text-slate-500">
-                <span className="inline-flex items-center gap-1">
+              <div className="mt-3.5 flex items-center gap-3 text-xs text-[#737373]">
+                <span className="inline-flex items-center gap-1.5">
                   <ImageIcon className="h-3.5 w-3.5" />
                   JPEG / PNG
                 </span>
                 <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1">
+                <span className="inline-flex items-center gap-1.5">
                   <Film className="h-3.5 w-3.5" />
                   MP4 / WebM
                 </span>
               </div>
             </div>
 
-            <div className="w-full border-t border-white/10 pt-5">
-              <p className="mb-3 text-xs font-medium text-slate-400">
+            <div className="w-full border-t border-black/10 pt-5">
+              <p className="mb-3 text-xs font-medium text-[#525252]">
                 Быстрый старт на тестовых сценах
               </p>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -377,11 +447,11 @@ export function MediaViewport({
                     key={scene.id}
                     type="button"
                     onClick={() => onSelectSample(scene)}
-                    className="group flex flex-col overflow-hidden rounded-xl border border-white/10 bg-[#151820] text-left transition-transform duration-200 hover:-translate-y-0.5 hover:border-white/20 cursor-pointer"
+                    className="group flex flex-col overflow-hidden rounded-xl border border-black/12 bg-white text-left transition-transform duration-200 hover:-translate-y-0.5 hover:border-[#0a0a0a] cursor-pointer"
                   >
-                    <div className="relative aspect-video w-full overflow-hidden bg-[#10131a]">
+                    <div className="relative aspect-video w-full overflow-hidden bg-[#eaeae7]">
                       {failedSamples[scene.id] ? (
-                        <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-800 to-slate-900 text-xs text-slate-400">
+                        <div className="flex h-full w-full items-center justify-center text-xs text-[#525252]">
                           {scene.title}
                         </div>
                       ) : (
@@ -392,19 +462,19 @@ export function MediaViewport({
                           onError={() =>
                             setFailedSamples((prev) => ({ ...prev, [scene.id]: true }))
                           }
-                          className="h-full w-full object-cover opacity-90 transition-opacity duration-200 group-hover:opacity-100"
+                          className="h-full w-full object-cover opacity-95 transition-opacity duration-200 group-hover:opacity-100"
                         />
                       )}
-                      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-transparent" />
-                      <span className="pointer-events-none absolute right-2.5 bottom-2.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white opacity-90 transition-transform duration-200 group-hover:scale-105">
+                      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent" />
+                      <span className="pointer-events-none absolute right-2.5 bottom-2.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-white text-[#0a0a0a] transition-transform duration-200 group-hover:scale-105">
                         <Play className="h-3.5 w-3.5 translate-x-0.5" />
                       </span>
                     </div>
-                    <div className="px-3 py-2.5">
-                      <div className="truncate text-xs font-semibold text-slate-100">
+                    <div className="px-3.5 py-2.5">
+                      <div className="font-display truncate text-sm font-semibold text-[#0a0a0a]">
                         {scene.title}
                       </div>
-                      <div className="mt-0.5 truncate text-[11px] text-slate-400">
+                      <div className="mt-0.5 truncate text-[11px] text-[#525252]">
                         {scene.subtitle}
                       </div>
                     </div>
@@ -414,14 +484,14 @@ export function MediaViewport({
             </div>
           </div>
         ) : (
-          <div className="relative h-full w-full flex-1">
+          <div className="relative h-full w-full flex-1 bg-[#0d0d0d]">
             {mediaType === "video" ? (
               <video
                 ref={videoRef}
                 src={mediaUrl}
                 controls
                 playsInline
-                className="h-[340px] w-full object-contain sm:h-[420px] lg:h-[460px]"
+                className="h-[340px] w-full object-contain sm:h-[420px] lg:h-[450px]"
               />
             ) : (
               <img
@@ -436,7 +506,7 @@ export function MediaViewport({
                   }
                   drawOverlay(0);
                 }}
-                className="h-[340px] w-full object-contain sm:h-[420px] lg:h-[460px]"
+                className="h-[340px] w-full object-contain sm:h-[420px] lg:h-[450px]"
               />
             )}
 
@@ -446,18 +516,18 @@ export function MediaViewport({
             />
 
             {status === "error" && errorMessage && (
-              <div className="absolute inset-0 flex items-center justify-center bg-[#090b0f]/85 p-6">
+              <div className="absolute inset-0 flex items-center justify-center bg-white/94 p-6">
                 <div className="flex max-w-md flex-col items-center text-center">
-                  <AlertCircle className="h-8 w-8 text-red-400" />
-                  <h3 className="mt-3 font-display text-base font-semibold text-slate-100">
+                  <AlertCircle className="h-8 w-8 text-[#b91c1c]" />
+                  <h3 className="font-display mt-3 text-lg font-semibold text-[#0a0a0a]">
                     Не удалось обработать медиафайл
                   </h3>
-                  <p className="mt-1.5 text-sm text-slate-300">{errorMessage}</p>
+                  <p className="mt-1.5 text-sm text-[#4a4a4a]">{errorMessage}</p>
                   <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
                     <button
                       type="button"
                       onClick={onRetry}
-                      className="inline-flex items-center gap-2 rounded-lg bg-[#3b82f6] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[#2563eb] cursor-pointer"
+                      className="inline-flex items-center gap-2 rounded-lg bg-[#0a0a0a] px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-[#262626] cursor-pointer"
                     >
                       <RefreshCw className="h-3.5 w-3.5" />
                       Повторить
@@ -465,7 +535,7 @@ export function MediaViewport({
                     <button
                       type="button"
                       onClick={onReset}
-                      className="rounded-lg border border-white/15 px-4 py-2 text-xs font-medium text-slate-200 transition-colors hover:bg-white/5 cursor-pointer"
+                      className="rounded-lg border border-black/15 px-4 py-2 text-xs font-medium text-[#0a0a0a] transition-colors hover:bg-black/5 cursor-pointer"
                     >
                       Выбрать другой файл
                     </button>
@@ -478,36 +548,47 @@ export function MediaViewport({
       </div>
 
       {mediaUrl && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 px-5 py-2.5 text-xs text-slate-400">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono-tabular text-slate-200">
-              Кадр {activeFrame ? activeFrame.frameIndex + 1 : 0}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono-tabular">
-              {formatTimeMs(mediaType === "video" ? currentTimeMs : 0)}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              В кадре:{" "}
-              <strong className="font-mono-tabular font-semibold text-slate-100">
-                {visibleCount}
-              </strong>
-            </span>
+        <>
+          <DetectionTimeline
+            frames={frames}
+            mediaType={mediaType}
+            currentTimeMs={currentTimeMs}
+            durationMs={durationMs}
+            selectedClass={selectedClass}
+            confidenceThreshold={confidenceThreshold}
+            onSeek={seekToTimestamp}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-b-[16px] border-t border-black/10 px-5 py-2.5 text-xs text-[#525252]">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono-tabular text-[#0a0a0a]">
+                Кадр {activeFrame ? activeFrame.frameIndex + 1 : 0}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono-tabular">
+                {formatTimeMs(mediaType === "video" ? currentTimeMs : 0)}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                В кадре:{" "}
+                <strong className="font-mono-tabular font-semibold text-[#0a0a0a]">
+                  {visibleCount}
+                </strong>
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span>Порог confidence:</span>
+              <span className="font-mono-tabular text-[#0a0a0a]">
+                {Math.round(confidenceThreshold * 100)}%
+              </span>
+              {selectedClass && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono-tabular font-medium text-[#0a0a0a]">{selectedClass}</span>
+                </>
+              )}
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            <span>Порог confidence:</span>
-            <span className="font-mono-tabular text-slate-200">
-              {Math.round(confidenceThreshold * 100)}%
-            </span>
-            {selectedClass && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono-tabular text-blue-300">{selectedClass}</span>
-              </>
-            )}
-          </div>
-        </div>
+        </>
       )}
     </section>
   );

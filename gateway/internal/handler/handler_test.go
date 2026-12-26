@@ -7,6 +7,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -179,5 +180,26 @@ func TestMediaRejectsPathTraversal(t *testing.T) {
 
 	if rec.Code != http.StatusBadRequest && rec.Code != http.StatusNotFound {
 		t.Fatalf("expected 400 or 404, got %d", rec.Code)
+	}
+}
+
+func TestPatchesEndpoint(t *testing.T) {
+	h := newTestHandler(t, &fakeMLClient{}, 1024)
+	tmpFile := t.TempDir() + "/PATCHS.TXT"
+	expected := "[2026-12-26] v1.1.0\n- Design update\n"
+	if err := os.WriteFile(tmpFile, []byte(expected), 0o600); err != nil {
+		t.Fatalf("failed writing temp patch file: %v", err)
+	}
+	h.SetPatchesFile(tmpFile)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/patches", nil)
+	rec := httptest.NewRecorder()
+	h.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	if rec.Body.String() != expected {
+		t.Fatalf("unexpected body: %q", rec.Body.String())
 	}
 }

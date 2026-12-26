@@ -8,16 +8,17 @@ import (
 )
 
 type Config struct {
-	HTTPAddr            string
-	MLServiceAddr       string
-	UploadDir           string
-	WebDir              string
-	MaxUploadBytes      int64
-	RequestTimeout      time.Duration
-	AnalysisTimeout     time.Duration
-	ShutdownTimeout     time.Duration
-	DefaultConfidence   float32
-	SampleEveryNFrames  int32
+	HTTPAddr           string
+	MLServiceAddr      string
+	UploadDir          string
+	WebDir             string
+	PatchesFile        string
+	MaxUploadBytes     int64
+	RequestTimeout     time.Duration
+	AnalysisTimeout    time.Duration
+	ShutdownTimeout    time.Duration
+	DefaultConfidence  float32
+	SampleEveryNFrames int32
 }
 
 func Load() (Config, error) {
@@ -51,6 +52,7 @@ func Load() (Config, error) {
 		MLServiceAddr:      getEnv("ML_GRPC_ADDR", "ml:50051"),
 		UploadDir:          getEnv("UPLOAD_DIR", "/data/uploads"),
 		WebDir:             getEnv("WEB_DIR", "/app/web"),
+		PatchesFile:        getEnv("PATCHES_FILE", "/app/PATCHS.TXT"),
 		MaxUploadBytes:     maxBytes,
 		RequestTimeout:     time.Duration(reqSec) * time.Second,
 		AnalysisTimeout:    time.Duration(analysisSec) * time.Second,

@@ -1,29 +1,32 @@
 @import "tailwindcss";
 
 :root {
-  --bg-canvas: #0f1115;
-  --bg-surface: #151820;
-  --bg-surface-elevated: #1b1f29;
-  --bg-surface-hover: #212633;
-  --border-subtle: rgba(255, 255, 255, 0.1);
-  --border-strong: rgba(255, 255, 255, 0.18);
-  --text-primary: #f1f5f9;
-  --text-secondary: #a1aabc;
-  --text-muted: #6c7689;
-  --accent-primary: #3b82f6;
-  --accent-primary-hover: #2563eb;
-  --status-live: #10b981;
-  --status-warn: #f59e0b;
-  --status-error: #ef4444;
+  --bg-canvas: #f6f6f4;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #efefef;
+  --bg-surface-hover: #eaeae7;
+  --border-subtle: rgba(10, 10, 10, 0.12);
+  --border-strong: rgba(10, 10, 10, 0.28);
+  --text-primary: #0a0a0a;
+  --text-secondary: #4a4a4a;
+  --text-muted: #737373;
+  --accent-primary: #0a0a0a;
+  --accent-primary-hover: #262626;
+  --status-live: #15803d;
+  --status-warn: #b45309;
+  --status-error: #b91c1c;
+  --snow-fill: #edf3fa;
+  --snow-highlight: #ffffff;
+  --snow-edge: rgba(120, 146, 178, 0.42);
   --radius-card: 16px;
   --radius-control: 10px;
   --radius-inner: 8px;
-  --font-display: "Plus Jakarta Sans", "Manrope", system-ui, sans-serif;
+  --font-display: "Playfair Display", Georgia, serif;
   --font-sans: "Manrope", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   --ease-settle: cubic-bezier(0.16, 1, 0.3, 1);
-  --space-gap: 16px;
-  --space-card: 20px;
+  --space-gap: 18px;
+  --space-card: 22px;
 }
 
 @layer base {
@@ -38,7 +41,6 @@
     background-color: var(--bg-canvas);
     color: var(--text-primary);
     font-family: var(--font-sans);
-    letter-spacing: 0.01em;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     min-height: 100%;
@@ -62,25 +64,76 @@
 }
 
 .bento-card {
+  position: relative;
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-card);
   padding: var(--space-card);
+  transition: border-color 180ms var(--ease-settle), transform 180ms var(--ease-settle);
+}
+
+.bento-card:hover {
+  border-color: var(--border-strong);
 }
 
 .bento-card-flush {
+  position: relative;
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-card);
-  overflow: hidden;
+  overflow: visible;
+  transition: border-color 180ms var(--ease-settle);
+}
+
+.bento-card-flush:hover {
+  border-color: var(--border-strong);
+}
+
+.snow-cap {
+  position: absolute;
+  top: -7px;
+  left: 16px;
+  right: 16px;
+  height: 14px;
+  pointer-events: auto;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  z-index: 6;
+  transform-origin: center bottom;
+  transition: transform 220ms var(--ease-settle), opacity 220ms var(--ease-settle);
+}
+
+.snow-cap:hover {
+  transform: scaleY(1.12);
+}
+
+.snow-cap:active {
+  transform: scaleY(0.75);
+}
+
+.snow-cap-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  filter: drop-shadow(0 1px 1px rgba(10, 20, 40, 0.1));
+}
+
+.stage-grid-bg {
+  background-color: #f9f9f7;
+  background-image:
+    linear-gradient(rgba(10, 10, 10, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(10, 10, 10, 0.045) 1px, transparent 1px);
+  background-size: 28px 28px;
 }
 
 .progress-track {
   position: relative;
-  height: 6px;
+  height: 5px;
   width: 100%;
   border-radius: 999px;
-  background-color: rgba(255, 255, 255, 0.08);
+  background-color: rgba(10, 10, 10, 0.1);
   overflow: hidden;
 }
 
@@ -145,20 +198,64 @@
   animation: log-enter 220ms var(--ease-settle) both;
 }
 
+@keyframes panel-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.panel-reveal {
+  animation: panel-reveal 240ms var(--ease-settle) both;
+}
+
+@keyframes pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.75) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.snowball-pop {
+  animation: pop-in 260ms var(--ease-settle) both;
+}
+
+.timeline-bar {
+  transform-origin: bottom center;
+  transition: transform 220ms var(--ease-settle), opacity 160ms var(--ease-settle);
+}
+
+.timeline-playhead {
+  transition: transform 120ms linear;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .live-dot-active::after,
-  .log-row-enter {
+  .log-row-enter,
+  .panel-reveal,
+  .snowball-pop {
     animation: none;
   }
 
-  .progress-fill {
+  .progress-fill,
+  .timeline-bar,
+  .timeline-playhead,
+  .snow-cap {
     transition: none;
   }
 }
 
 .custom-scrollbar {
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+  scrollbar-color: rgba(10, 10, 10, 0.22) transparent;
 }
 
 .custom-scrollbar::-webkit-scrollbar {
@@ -171,7 +268,7 @@
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb {
-  background-color: rgba(255, 255, 255, 0.16);
+  background-color: rgba(10, 10, 10, 0.22);
   border-radius: 999px;
 }
 
@@ -181,7 +278,7 @@
   width: 100%;
   height: 4px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(10, 10, 10, 0.14);
   outline: none;
 }
 
@@ -191,8 +288,8 @@
   width: 14px;
   height: 14px;
   border-radius: 999px;
-  background: var(--text-primary);
-  border: 2px solid var(--accent-primary);
+  background: #ffffff;
+  border: 2px solid #0a0a0a;
   cursor: pointer;
   transition: transform 140ms var(--ease-settle);
 }
@@ -205,7 +302,7 @@
   width: 14px;
   height: 14px;
   border-radius: 999px;
-  background: var(--text-primary);
-  border: 2px solid var(--accent-primary);
+  background: #ffffff;
+  border: 2px solid #0a0a0a;
   cursor: pointer;
 }

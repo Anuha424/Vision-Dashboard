@@ -6,7 +6,7 @@ html,
 body {
   margin: 0;
   padding: 0;
-  background: var(--bg-canvas);
+  background-color: var(--bg-canvas);
   color: var(--text-primary);
   font-family: var(--font-sans);
   min-height: 100%;
@@ -17,9 +17,9 @@ body {
   position: sticky;
   top: 0;
   z-index: 20;
-  background: rgba(15, 17, 21, 0.92);
+  background: rgba(246, 246, 244, 0.92);
   border-bottom: 1px solid var(--border-subtle);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(12px);
 }
 
 .topbar-inner {
@@ -36,9 +36,38 @@ body {
 .brand {
   color: var(--text-primary);
   text-decoration: none;
+  font-family: var(--font-display);
   font-weight: 700;
-  font-size: 1.05rem;
+  font-size: 1.2rem;
   white-space: nowrap;
+}
+
+.topbar-nav {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.nav-link {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 500;
+  padding: 4px 0;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 150ms var(--ease-settle), border-color 150ms var(--ease-settle);
+}
+
+.nav-link:hover {
+  color: var(--text-primary);
+}
+
+.nav-link.active {
+  color: var(--text-primary);
+  border-bottom-color: var(--accent-primary);
 }
 
 .topbar-actions {
@@ -47,10 +76,13 @@ body {
   gap: 12px;
 }
 
-.bento-grid {
+.page-container {
   max-width: 1440px;
   margin: 0 auto;
   padding: 16px;
+}
+
+.bento-grid {
   display: grid;
   grid-template-columns: 1fr;
   gap: var(--space-gap);
@@ -67,8 +99,11 @@ body {
     padding: 0 24px;
   }
 
-  .bento-grid {
+  .page-container {
     padding: 24px;
+  }
+
+  .bento-grid {
     grid-template-columns: repeat(12, minmax(0, 1fr));
   }
 
